@@ -2,14 +2,11 @@ import mpi.* ;
 import java.awt.* ;
 import javax.swing.* ;
 
-//compile: javac -cp ".;$env:MPJ_HOME\lib\mpj.jar" MPJBriansBrain.java
-//run: mpjrun.bat -np 4 MPJBriansBrain
-
 public class MPJBriansBrain {
     static int P, me, B ;
-    final static int N = 256 ;
-    final static int CELL_SIZE = 4 ;
-    final static int DELAY = 100 ;
+    final static int N = 2048 ;
+    final static int CELL_SIZE = 1 ;
+    final static int DELAY = 10 ;
 
     static int [][] state ;
     static int [][] sums ;
@@ -17,6 +14,9 @@ public class MPJBriansBrain {
     static int [][] allStates ; // For display in process 0
 
     static Display display ;
+
+    static Boolean BENCHMARK = true ; //if true, don't display the board, just benchmark the calculation time
+    static int ITERATIONS = 2500 ;
 
     public static void main(String[] args) {
         MPI.Init(args) ;
@@ -27,38 +27,63 @@ public class MPJBriansBrain {
 
         if (me == 0) {
             allStates = new int [N][N] ;
-            display = new Display() ;
+            if (!BENCHMARK) {
+                display = new Display() ;
+                ITERATIONS = Integer.MAX_VALUE ; // Run "indefinitely" if not benchmarking, substitute for while(true) as MPI.finalize() will never be called in that case.
+            }
         }
 
         state = new int[B+2][N] ;
         sums  = new int[B+2][N] ;
 
-        if(me == 0) {
-            // Define initial state of Life board
-            for(int i = 1 ; i < B+1 ; i++) {
+        int begin = 1 ;
+        int end = B + 1 ;
+
+        // Define initial state of Life board
+        if(!BENCHMARK) {
+            for(int i = begin ; i < end ; i++) {
                 for(int j = 0 ; j < N ; j++) {
                     state [i] [j] = randomState() ;
                 }
             }
+            if (me == 0) {
+                display.repaint() ;
+                pause() ;
+            }
+        }
+        else { //Set fixed seed for benchmarking
+            for(int i = begin ; i < end ; i++) {
+                for(int j = 0 ; j < N ; j++) {
+                    if(j%3 == 0 && j%5 == 0 && i%2 == 0) {
+                        state [i] [j] = 100 ;
+                    }
+                    else if(i%4 == 1 && j%5 == 1 && i%6 == 1 && j%7 == 1) {
+                        state [i] [j] = 1 ;
+                    }
+                    else {
+                        state [i] [j] = 0 ;
+                    }
+                }
+            }
         }
 
-        displayStates() ;
-
-        int begin = 1 ;
-        int end = B + 1 ;
-
-        if(me == 0) {
-            begin = 2 ;
+        if (!BENCHMARK) {
+            displayStates() ;
         }
 
-        if (me == P-1) {
-            end = B ;
+        long startTime = 0;
+        MPI.COMM_WORLD.Barrier(); // Synchronize all processes before starting the timer
+        if (me == 0 && BENCHMARK) {
+            startTime = System.nanoTime();
         }
 
         int iter = 0 ;
-        while(iter < 10000) {
-            if (me == 0) {
+        while(iter < ITERATIONS) {
+            if (me == 0 && !BENCHMARK) {
                 System.out.println("iter = " + iter++) ;
+            } 
+            else if(BENCHMARK) {
+                iter++ ;
             }
             // Edge swap
             int next = (me + 1) % P ;
@@ -73,8 +98,8 @@ public class MPJBriansBrain {
             for(int i = begin ; i < end ; i++) {
                 for(int j = 0 ; j < N ; j++) {
                     // find neighbours...
-                    int ip = (i + 1) % N ;
-                    int im = (i - 1 + N) % N ;
+                    int ip = i + 1 ;
+                    int im = i - 1 ;
                     int jp = (j + 1) % N ;
                     int jm = (j - 1 + N) % N ;
 
@@ -101,7 +126,16 @@ public class MPJBriansBrain {
                 }
             }
             
-            displayStates() ;
+            if (!BENCHMARK) {
+                displayStates() ;
+            }
+        }
+        MPI.COMM_WORLD.Barrier(); // Synchronize all processes before stopping the timer
+        if (me == 0 && BENCHMARK) {
+            long endTime = System.nanoTime();
+
+            System.out.println("Calculation completed in " +
+                                ((endTime - startTime) / 1_000_000) + " milliseconds");
         }
 
         MPI.Finalize() ;
@@ -123,20 +157,53 @@ public class MPJBriansBrain {
     }
 
     public static void displayStates() {
-        if(me > 0) {
-            MPI.COMM_WORLD.Send(state, 1, B, MPI.OBJECT, 0, 0) ;
+
+        int[] localStates = new int[B * N];
+
+        // Flatten the local grid
+        for(int i = 1; i <= B; i++) {
+            for(int j = 0; j < N; j++) {
+                localStates[(i - 1) * N + j] = state[i][j];
+            }
         }
-        else {  // me == 0
-            for(int i = 1 ; i <= B ; i++) {
-                for(int j = 0 ; j < N ; j++) {
-                allStates [i - 1] [j] = state [i] [j] ;
+
+        if(me == 0) {
+
+            // Copy process 0's own rows
+            for(int i = 0; i < B; i++) {
+                for(int j = 0; j < N; j++) {
+                    allStates[i][j] =
+                        localStates[i * N + j];
                 }
             }
-            for(int src = 1 ; src < P ; src++) {
-                MPI.COMM_WORLD.Recv(allStates, src * B, B, MPI.OBJECT, src, 0) ;
-            }        
-            display.repaint() ;
-            pause() ;
+
+            // Receive the remaining processes
+            for(int src = 1; src < P; src++) {
+
+                int[] received = new int[B * N];
+
+                MPI.COMM_WORLD.Recv(
+                    received, 0, B * N,
+                    MPI.INT, src, 0
+                );
+
+                for(int i = 0; i < B; i++) {
+                    for(int j = 0; j < N; j++) {
+                        allStates[src * B + i][j] =
+                            received[i * N + j];
+                    }
+                }
+            }
+
+            display.repaint();
+            pause();
+
+        } else {
+
+            MPI.COMM_WORLD.Send(
+                localStates, 0, B * N,
+                MPI.INT, 0, 0
+            );
         }
     }
 
