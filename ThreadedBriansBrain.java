@@ -6,10 +6,10 @@ import java.util.concurrent.CyclicBarrier;
 
 public class ThreadedBriansBrain extends Thread {
 
-    final static int P = 32 ; // Number of threads
-    final static int N = 1024 ;
+    final static int P = 8 ; // Number of threads
+    final static int N = 2048 ;
     final static int CELL_SIZE = 1 ;
-    final static int DELAY = 100 ;
+    final static int DELAY = 10 ;
 
     // Shared by all P workers
     final static CyclicBarrier barrier = new CyclicBarrier(P);
@@ -17,19 +17,39 @@ public class ThreadedBriansBrain extends Thread {
     static int [][] state = new int [N][N] ;
     static int [][] sums  = new int [N][N] ;
 
-    static Display display = new Display() ;
+    static Display display = null ;
+    static long startTime = 0;
+
+    static Boolean BENCHMARK = true ; //if true, don't display the board, just benchmark the calculation time
+    static int ITERATIONS = 2500 ;
   
     public static void main(String args []) throws Exception {
-  
         // Define initial state of Life board
-        for(int i = N / 4 ; i < (N * 3) / 4 ; i++) {
-            for(int j = N / 4 ; j < (N * 3) / 4 ; j++) {
-                state [i] [j] = randomState() ;
+        if(!BENCHMARK) {
+            for(int i = 0 ; i < N ; i++) {
+                for(int j = 0 ; j < N ; j++) {
+                    state [i] [j] = randomState() ;
+                }
+            }
+            display = new Display() ;
+            display.repaint() ;
+            pause() ;
+        }
+        else { //Fixed seed for benchmarking
+            for(int i = 0 ; i < N ; i++) {
+                for(int j = 0 ; j < N ; j++) {
+                    if(j%3 == 0 && j%5 == 0 && i%2 == 0) {
+                        state [i] [j] = 100 ;
+                    }
+                    else if(i%4 == 1 && j%5 == 1 && i%6 == 1 && j%7 == 1) {
+                        state [i] [j] = 1 ;
+                    }
+                    else {
+                        state [i] [j] = 0 ;
+                    }
+                }
             }
         }
-  
-        display.repaint() ;
-        pause() ;
 
         ThreadedBriansBrain [] threads = new ThreadedBriansBrain[P] ;
         for(int me = 0 ; me < P ; me++) {
@@ -110,11 +130,15 @@ public class ThreadedBriansBrain extends Thread {
 
     int iter = 0 ;
     public void run() {
-        while(true) {
-
-            if (me == 0) {
+        synch() ;
+        if (BENCHMARK && me == 0) {
+            startTime = System.nanoTime();
+        }
+        while(iter < ITERATIONS) {
+            if (me == 0 && !BENCHMARK) {
                 System.out.println("iter = " + iter++) ;
             }
+            iter++ ;
 
             int begin, end ;
 
@@ -157,10 +181,17 @@ public class ThreadedBriansBrain extends Thread {
             }
             synch();
 
-            if (me == 0) {
+            if (me == 0 && !BENCHMARK) {
                 display.repaint() ;
                 pause() ;
             }
+        }
+        synch();
+        if (BENCHMARK && me == 0) {
+            long endTime = System.nanoTime();
+
+            System.out.println("Calculation completed in " +
+                                ((endTime - startTime) / 1_000_000) + " milliseconds");
         }
     }
 }
