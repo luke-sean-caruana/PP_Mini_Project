@@ -6,9 +6,9 @@ import java.util.concurrent.CyclicBarrier;
 
 public class ThreadedSquaresBriansBrain extends Thread {
 
-    final static int P = 4 ; // Number of threads. NOTE: Only works for 4 so far. Should work for any perfect square.
-    final static int N = 256 ;
-    final static int CELL_SIZE = 4 ;
+    final static int P = 25 ; // Number of threads. NOTE: Only works for perfect squares
+    final static int N = 1000 ; // Size of board. NOTE: Has to be divisible by sqrt(P) for this implementation to work correctly.
+    final static int CELL_SIZE = 1 ;
     final static int DELAY = 100 ;
 
     // Shared by all P workers
@@ -22,8 +22,8 @@ public class ThreadedSquaresBriansBrain extends Thread {
     public static void main(String args []) throws Exception {
   
         // Define initial state of Life board
-        for(int i = N / 4 ; i < (N * 3) / 4 ; i++) {
-            for(int j = N / 4 ; j < (N * 3) / 4 ; j++) {
+        for(int i = 0 ; i < N ; i++) {
+            for(int j = 0 ; j < N ; j++) {
                 state [i] [j] = randomState() ;
             }
         }
@@ -116,11 +116,18 @@ public class ThreadedSquaresBriansBrain extends Thread {
                 System.out.println("iter = " + iter++) ;
             }
 
-            int iBegin = (me / (int) Math.sqrt(P)) * (N / (int) Math.sqrt(P));
-            int iEnd = iBegin + N / (int) Math.sqrt(P);
+            int gridSize = (int) Math.sqrt(P);
 
-            int jBegin = (me % (int) Math.sqrt(P)) * (N / (int) Math.sqrt(P));
-            int jEnd = jBegin + N / (int) Math.sqrt(P);
+            int blockSize = N / gridSize;
+
+            int row = me / gridSize;
+            int col = me % gridSize;
+
+            int iBegin = row * blockSize;
+            int iEnd = iBegin + blockSize;
+
+            int jBegin = col * blockSize;
+            int jEnd = jBegin + blockSize;
 
             // Calculate neighbour sums.
 
