@@ -6,10 +6,10 @@ import java.util.concurrent.CyclicBarrier;
 
 public class ThreadedSquaresBriansBrain extends Thread {
 
-    final static int P = 25 ; // Number of threads. NOTE: Only works for perfect squares
-    final static int N = 1000 ; // Size of board. NOTE: Has to be divisible by sqrt(P) for this implementation to work correctly.
+    final static int P = 4 ; // Perfect square whose sqrt divides N (e.g. 4 or 16 for N = 2048)
+    final static int N = 2048 ;
     final static int CELL_SIZE = 1 ;
-    final static int DELAY = 100 ;
+    final static int DELAY = 10 ;
 
     // Shared by all P workers
     final static CyclicBarrier barrier = new CyclicBarrier(P);
@@ -17,19 +17,39 @@ public class ThreadedSquaresBriansBrain extends Thread {
     static int [][] state = new int [N][N] ;
     static int [][] sums  = new int [N][N] ;
 
-    static Display display = new Display() ;
-  
+    static Display display = null ;
+    static long startTime = 0;
+
+    static Boolean BENCHMARK = true ; //if true, don't display the board, just benchmark the calculation time
+    static int ITERATIONS = 2500 ;
+
     public static void main(String args []) throws Exception {
-  
-        // Define initial state of Life board
-        for(int i = 0 ; i < N ; i++) {
-            for(int j = 0 ; j < N ; j++) {
-                state [i] [j] = randomState() ;
+        // Define initial state of board
+        if(!BENCHMARK) {
+            for(int i = 0 ; i < N ; i++) {
+                for(int j = 0 ; j < N ; j++) {
+                    state [i] [j] = randomState() ;
+                }
+            }
+            display = new Display() ;
+            display.repaint() ;
+            pause() ;
+        }
+        else { //Fixed seed for benchmarking
+            for(int i = 0 ; i < N ; i++) {
+                for(int j = 0 ; j < N ; j++) {
+                    if(j%3 == 0 && j%5 == 0 && i%2 == 0) {
+                        state [i] [j] = 100 ;
+                    }
+                    else if(i%4 == 1 && j%5 == 1 && i%6 == 1 && j%7 == 1) {
+                        state [i] [j] = 1 ;
+                    }
+                    else {
+                        state [i] [j] = 0 ;
+                    }
+                }
             }
         }
-  
-        display.repaint() ;
-        pause() ;
 
         ThreadedSquaresBriansBrain [] threads = new ThreadedSquaresBriansBrain[P] ;
         for(int me = 0 ; me < P ; me++) {
@@ -50,7 +70,7 @@ public class ThreadedSquaresBriansBrain extends Thread {
 
             setPreferredSize(new Dimension(WINDOW_SIZE, WINDOW_SIZE));
 
-            JFrame frame = new JFrame("Brian's Brain");
+            JFrame frame = new JFrame("Brian's Brain (Squares)");
             frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
             frame.setContentPane(this);
             frame.pack();
@@ -70,10 +90,10 @@ public class ThreadedSquaresBriansBrain extends Thread {
                     else if(state [i] [j] == 1) {
                         g.setColor(Color.BLUE) ;
                         g.fillRect(CELL_SIZE * i, CELL_SIZE * j,
-                                    CELL_SIZE, CELL_SIZE) ;                        
+                                    CELL_SIZE, CELL_SIZE) ;
                     }
                 }
-            } 
+            }
         }
     }
 
@@ -97,6 +117,7 @@ public class ThreadedSquaresBriansBrain extends Thread {
                 return;
             }
     }
+
     static Integer randomState() {
         int[] states = {0, 1, 100};
         return states[(int) (Math.random() * 3)];
@@ -110,27 +131,29 @@ public class ThreadedSquaresBriansBrain extends Thread {
 
     int iter = 0 ;
     public void run() {
-        while(true) {
+        int gridSize = (int) Math.sqrt(P);
+        int blockSize = N / gridSize;
 
-            if (me == 0) {
-                System.out.println("iter = " + iter++) ;
+        int row = me / gridSize;
+        int col = me % gridSize;
+
+        int iBegin = row * blockSize;
+        int iEnd = iBegin + blockSize;
+
+        int jBegin = col * blockSize;
+        int jEnd = jBegin + blockSize;
+
+        synch() ;
+        if (BENCHMARK && me == 0) {
+            startTime = System.nanoTime();
+        }
+        while(iter < ITERATIONS) {
+            if (me == 0 && !BENCHMARK) {
+                System.out.println("iter = " + iter) ;
             }
-
-            int gridSize = (int) Math.sqrt(P);
-
-            int blockSize = N / gridSize;
-
-            int row = me / gridSize;
-            int col = me % gridSize;
-
-            int iBegin = row * blockSize;
-            int iEnd = iBegin + blockSize;
-
-            int jBegin = col * blockSize;
-            int jEnd = jBegin + blockSize;
+            iter++ ;
 
             // Calculate neighbour sums.
-
             for(int i = iBegin ; i < iEnd ; i++) {
                 for(int j = jBegin ; j < jEnd ; j++) {
                     // find neighbours...
@@ -156,18 +179,24 @@ public class ThreadedSquaresBriansBrain extends Thread {
                     else if (state [i] [j] == 1) {
                         state [i] [j] = 0 ;
                     }
-
                     else if (((sums [i] [j] >= 200) && (sums [i] [j] < 300)) && (state [i] [j] == 0)) {
                         state [i] [j] = 100 ;
-                    } 
+                    }
                 }
             }
             synch();
 
-            if (me == 0) {
+            if (me == 0 && !BENCHMARK) {
                 display.repaint() ;
                 pause() ;
             }
+        }
+        synch();
+        if (BENCHMARK && me == 0) {
+            long endTime = System.nanoTime();
+
+            System.out.println("Calculation completed in " +
+                                ((endTime - startTime) / 1_000_000) + " milliseconds");
         }
     }
 }
